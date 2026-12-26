@@ -8,6 +8,7 @@ Timer d'intervalles, historique, progression et calories estimées pour des séa
 ## Fichiers
 - `core.js` : calculs (MET, calories, déroulé, records, semaines, import, lien Mon quotidien). `tests.js` : `node tests.js`.
 - `app.js` : affichage et déroulé des séances. `style.css`, `index.html`, `sora.woff2` et `manrope.woff2` (polices, licence OFL).
+- `mouvements.js` : animations dessinées (squat, pompes, soulevé de terre) et consignes. Un exercice de plus = une entrée dans `MOVES`, même identifiant que dans `core.js`.
 - `sw.js` (hors connexion), `manifest.webmanifest`, icônes.
 - `lancer_pc.bat` : essai sur le PC (Python requis), http://localhost:8766.
 - `installer_github.bat` (une fois), `publier.bat` (à chaque mise à jour).
@@ -34,6 +35,13 @@ Supprimer une séance dans Cadence n'efface pas le sport noté dans Mon quotidie
 - Record : charge d'abord, puis répétitions à charge égale ; plus longue tenue ; volume d'une séance. La première fois n'est pas un record.
 - Effort 1 à 5 = « doux », 6 à 10 ou non renseigné = « intense » (modifiable en fin de séance).
 
+## Mouvements et vidéos
+- Fiche « Voir le mouvement » (onglet Exercices et séance), petite animation de l'exercice suivant au départ et pendant le repos (réglage « Animation des mouvements »).
+- Chaque exercice de renforcement peut avoir un lien YouTube avec début et fin. La vidéo est lue depuis YouTube (réseau requis), jamais copiée : le dépôt est public.
+- Chaque exercice peut aussi avoir une vidéo gardée sur l'appareil (IndexedDB `cadence-videos`, clé = identifiant de l'exercice), lue sans réseau. À ajouter sur chaque appareil, depuis la fiche ou par un fichier d'import (`videos` : { identifiant : MP4 en base64 }). Absente des sauvegardes. **Ne jamais déposer ces vidéos dans ce dossier** : `publier.bat` les mettrait en ligne.
+- `cadence_kettlebell.json` (hors dossier) : 9 exercices kettlebell (`kb-…`), leurs vidéos tuto et la séance « Kettlebell full body ».
+
 ## Points ouverts
+- Animations à faire après validation du style : fentes, tractions, burpees, rowing, développé épaules, curl, gainage.
 - Montre Garmin : laissée de côté.
 - `sw.js` de Mon quotidien et de Mon cycle vident les caches de toutes les applis de la même adresse à chaque mise à jour. Cadence remet le sien à l'ouverture suivante avec réseau ; les données ne sont pas touchées.

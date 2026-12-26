@@ -21,6 +21,18 @@ function save() {
   saveOk = ok; return ok;
 }
 
+/* ---------- Vidéos de l'appareil : base du navigateur (IndexedDB), jamais dans le dépôt, qui est public ---------- */
+let VIDS = new Set(), vidUrl = null;   // VIDS : exercices ayant une vidéo ici
+function vdb(mode, fn) {
+  return new Promise((ok, ko) => {
+    const o = indexedDB.open("cadence-videos", 1);
+    o.onupgradeneeded = () => o.result.createObjectStore("v"); o.onerror = () => ko(o.error);
+    o.onsuccess = () => { const db = o.result, t = db.transaction("v", mode), q = fn(t.objectStore("v")); t.oncomplete = () => { db.close(); ok(q && q.result); }; t.onerror = t.onabort = () => { db.close(); ko(t.error); }; };
+  });
+}
+async function vidPut(list) { await vdb("readwrite", s => { for (const [id, b] of list) s.put(b, id); }); for (const [id] of list) VIDS.add(id); }
+async function vidDel(id) { await vdb("readwrite", s => id ? s.delete(id) : s.clear()); if (id) VIDS.delete(id); else VIDS.clear(); }
+
 /* ---------- Utilitaires ---------- */
 function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function nf(v, d) { return Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d == null ? 1 : d }); }
@@ -206,9 +218,44 @@ function k10(e) { return Math.round(kcalFor(e.met, 600, DB.profile)); }
 function renderExercices() {
   view.innerHTML = '<h2>Exercices</h2><div class="card gap"><h3>Ajouter un exercice</h3><div class="fields"><label class="wide">Nom<input id="nx-name" type="text" maxlength="60" placeholder="Ex. Hip thrust"></label><label>MET<input id="nx-met" type="number" step="0.1" min="1" value="3.5"></label></div><div class="row end"><button class="btn pri" data-act="addexo">Ajouter</button></div></div>' +
     '<div class="card scroll"><table><thead><tr><th>Exercice</th><th>Code Compendium</th><th>MET</th><th>kcal / 10 min</th><th></th></tr></thead><tbody>' + DB.exercises.map(e => { const c = e.kind === "cardio";
-      return "<tr><td><div><b>" + esc(e.name) + '</b><div class="note">' + esc(e.desc || "Exercice personnalisé") + '</div></div></td><td class="mono">' + esc(e.code || "–") + "</td><td>" + (c ? '<span class="muted">selon la vitesse</span>' : '<input type="number" step="0.1" min="1" max="25" aria-label="MET de ' + esc(e.name) + '" data-exmet="' + e.id + '" value="' + e.met + '">') + '</td><td class="mono" id="k10-' + e.id + '">' + (c ? "–" : k10(e)) + "</td><td>" + (c ? '<span class="note">requis</span>' : '<button class="btn sm danger" data-act="delexo" data-id="' + e.id + '" data-txt="Supprimer">Supprimer</button>') + "</td></tr>"; }).join("") +
+      return "<tr><td><div><b>" + esc(e.name) + '</b><div class="note">' + esc(e.desc || "Exercice personnalisé") + '</div></div></td><td class="mono">' + esc(e.code || "–") + "</td><td>" + (c ? '<span class="muted">selon la vitesse</span>' : '<input type="number" step="0.1" min="1" max="25" aria-label="MET de ' + esc(e.name) + '" data-exmet="' + e.id + '" value="' + e.met + '">') + '</td><td class="mono" id="k10-' + e.id + '">' + (c ? "–" : k10(e)) + "</td><td>" + (c ? '<span class="note">requis</span>' : '<div class="row fin"><button class="btn sm" data-act="mv" data-id="' + e.id + '">' + (MOVES[e.id] || e.video || VIDS.has(e.id) ? "Voir le mouvement" : "Ajouter une vidéo") + '</button><button class="btn sm danger" data-act="delexo" data-id="' + e.id + '" data-txt="Supprimer">Supprimer</button></div>') + "</td></tr>"; }).join("") +
     '</tbody></table></div><p class="note">Effort continu, calculé avec ton profil. Source des MET : Compendium of Physical Activities 2024. Chaque exercice est rattaché à la ligne la plus proche ; tu peux corriger le MET.</p>';
 }
+
+/* ---------- Fiche d'un mouvement : animation, consignes, vidéo ---------- */
+const mvEl = $("mv");
+/* Le message court passe sous une fiche ouverte : l'erreur s'affiche dans la fiche */
+function mvErr(m) { let p = $("mv-err"); if (!p) { p = document.createElement("p"); p.id = "mv-err"; p.className = "err"; p.setAttribute("role", "alert"); mvEl.querySelector("details").append(p); } p.textContent = m; }
+const mmss = s => s ? fmt(s) : "";
+function openMove(id) {
+  const e = DB.exercises.find(x => x.id === id); if (!e) return;
+  const m = MOVES[id], v = e.video, loc = VIDS.has(id);
+  mvEl.dataset.id = id;
+  mvEl.innerHTML = '<div class="spread mid"><h2>' + esc(e.name) + '</h2><button class="btn sm" data-act="mvclose">Fermer</button></div>' +
+    (m ? '<div class="figbox">' + figureHTML(id, esc(e.name)) + '<div class="spread mid"><b data-cap></b><button class="btn sm" data-act="mvplay">Pause</button></div></div><p class="mus"><i></i>' + m.muscles + '</p><ol class="tips">' + m.tips.map(t => "<li>" + t + "</li>").join("") + '</ol><p class="avoid"><b>À éviter :</b> ' + m.avoid + "</p>" : loc ? "" : '<p class="note">Pas encore d’animation pour cet exercice.</p>') +
+    (loc ? '<div id="mv-local" class="local"></div>' : "") +
+    '<div id="mv-video">' + (v ? '<button class="btn pri" data-act="mvvideo">Lire la vidéo YouTube' + (v.end ? " (" + fmt(v.start) + " à " + fmt(v.end) + ")" : "") + "</button>" : "") + "</div>" +
+    (RUN ? "" : "<details" + (m || v || loc ? "" : " open") + "><summary>" + (v || loc ? "Modifier la vidéo" : "Ajouter une vidéo") + '</summary><p class="note">Vidéo de l’appareil : gardée dans Cadence, lisible sans réseau, à ajouter sur chaque appareil.</p><div class="row end">' + (loc ? '<button class="btn danger" data-act="mvldel" data-txt="Retirer">Retirer</button>' : "") + '<label class="btn filebtn">Choisir une vidéo<input id="mv-file" type="file" accept="video/*"></label></div><label>Ou lien YouTube<input id="mv-url" type="url" placeholder="https://www.youtube.com/shorts/…" value="' + (v ? "https://youtu.be/" + v.id : "") + '"></label><div class="fields"><label>Début (min:s)<input id="mv-a" type="text" placeholder="0:00" value="' + (v ? mmss(v.start) : "") + '"></label><label>Fin (min:s)<input id="mv-b" type="text" placeholder="facultatif" value="' + (v ? mmss(v.end) : "") + '"></label></div><p class="note">La vidéo reste sur YouTube : il faut du réseau pour la lire.</p><div class="row end">' + (v ? '<button class="btn danger" data-act="mvdel">Retirer</button>' : "") + '<button class="btn pri" data-act="mvsave">Enregistrer</button></div></details>');
+  if (!mvEl.open) mvEl.showModal();
+  mvEl.scrollTop = 0; animate(mvEl); if (loc) showLocal(id);
+  const f = mvEl.querySelector(".fig"); if (f && f.paused) mvEl.querySelector('[data-act="mvplay"]').textContent = "Lire";
+}
+async function showLocal(id) {
+  let b = null; try { b = await vdb("readonly", s => s.get(id)); } catch (e) {}
+  const box = $("mv-local"); if (!box || mvEl.dataset.id !== id) return;
+  if (!b) { box.innerHTML = '<p class="err" role="alert">Vidéo illisible sur cet appareil : ajoute-la de nouveau.</p>'; return; }
+  if (vidUrl) URL.revokeObjectURL(vidUrl);
+  const v = document.createElement("video"); v.loop = v.muted = v.playsInline = true; v.autoplay = !matchMedia("(prefers-reduced-motion:reduce)").matches;
+  v.setAttribute("aria-label", "Vidéo du mouvement"); v.onerror = () => { box.innerHTML = '<p class="err" role="alert">Ce format de vidéo n’est pas lu par le navigateur. Utilise un MP4.</p>'; };
+  v.src = vidUrl = URL.createObjectURL(b);
+  /* Pas de barre de lecture : elle cacherait les consignes en bas de l'image */
+  const k = document.createElement("button"); k.className = "btn sm"; k.textContent = v.autoplay ? "Pause" : "Lire";
+  k.onclick = v.onclick = () => { if (v.paused) v.play().catch(() => {}); else v.pause(); }; v.onplay = () => { k.textContent = "Pause"; }; v.onpause = () => { k.textContent = "Lire"; };
+  box.replaceChildren(v, k);
+}
+function setVideo(v) { const e = findExo(mvEl.dataset.id, DB); if (v) e.video = v; else delete e.video; if (save()) toast(v ? "Vidéo enregistrée" : "Vidéo retirée"); render(); openMove(e.id); }
+mvEl.addEventListener("close", () => { mvEl.innerHTML = ""; if (vidUrl) { URL.revokeObjectURL(vidUrl); vidUrl = null; } });   // arrête aussi la vidéo
+mvEl.addEventListener("click", ev => { if (ev.target === mvEl) mvEl.close(); });
 
 /* ---------- Vue : réglages ---------- */
 function tog(k, l, n) { return '<label class="tog"><span><b>' + l + "</b>" + (n ? "<small>" + n + "</small>" : "") + '</span><input type="checkbox" role="switch" data-set="' + k + '"' + (DB.settings[k] ? " checked" : "") + "></label>"; }
@@ -216,11 +263,11 @@ function rmrTxt() { return '<span class="chip acc">Repos : ' + nf(rmr(DB.profile
 function renderReglages() {
   const p = DB.profile, s = DB.settings, o = (v, l) => '<option value="' + v + '"' + (p.sex === v ? " selected" : "") + ">" + l + "</option>", mq = parse(fetchStore(MQ_KEY));
   const last = fetchStore(BACKKEY);
-  view.innerHTML = '<h2>Réglages</h2><div class="grid"><div class="card"><h3>Pendant la séance</h3>' + tog("voice", "Annonces vocales", "Exercice, repos et suite, avec la voix du téléphone") + tog("sound", "Bips") + tog("vib", "Vibrations") +
+  view.innerHTML = '<h2>Réglages</h2><div class="grid"><div class="card"><h3>Pendant la séance</h3>' + tog("voice", "Annonces vocales", "Exercice, repos et suite, avec la voix du téléphone") + tog("sound", "Bips") + tog("vib", "Vibrations") + tog("anim", "Animation des mouvements", "Pendant le repos, montre l’exercice suivant") +
     '<div class="fields"><label>Compte à rebours de départ (s)<input type="number" min="0" max="60" data-set="prep" value="' + s.prep + '"></label><label>Objectif : séances par semaine<input type="number" min="0" max="14" data-set="goal" value="' + s.goal + '"></label></div><p class="note">0 pour désactiver.</p><div class="row end"><button class="btn" data-act="testvoice">Tester la voix</button></div></div>' +
     '<div class="card"><h3>Lien avec Mon quotidien</h3>' + tog("link", "Relier les deux applications", "Affiche ton état du jour et propose de noter ta séance") + '<p class="note">' + (mq ? "Données de Mon quotidien trouvées sur cet appareil." : "Mon quotidien n’est pas visible ici. Le lien marche sur le téléphone, quand les deux applis sont ouvertes depuis la même adresse GitHub et le même navigateur.") + " Rien ne quitte l’appareil.</p></div>" +
     '<div class="card"><h3>Profil (calcul des calories)</h3><div class="fields"><label>Sexe<select data-pf="sex">' + o("H", "Homme") + o("F", "Femme") + o("N", "Non précisé") + '</select></label><label>Âge (ans)<input data-pf="age" type="number" min="14" max="99" value="' + p.age + '"></label><label>Taille (cm)<input data-pf="height" type="number" min="120" max="230" value="' + p.height + '"></label><label>Poids (kg)<input data-pf="weight" type="number" step="0.1" min="30" max="300" value="' + p.weight + '"></label><label>MET du repos<input data-pf="restMet" type="number" step="0.1" min="1" max="3" value="' + p.restMet + '"></label></div><div class="chips" id="pf-chips">' + rmrTxt() + '</div><p class="note">kcal = MET × (métabolisme de repos ÷ 24) × heures. Repos : formule de Mifflin-St Jeor. Estimation à ± 20-30 %.</p></div>' +
-    '<div class="card"><h3>PC → téléphone et sauvegarde</h3><p class="note">Le code ou le fichier contient tes séances, ton profil et ton historique. L’import ajoute sans rien effacer.' + (last ? " Dernière sauvegarde : " + dateFR(last) + "." : "") + '</p><div class="row end"><button class="btn pri" data-act="backup">Enregistrer un fichier</button><button class="btn" data-act="copy">Copier un code</button></div><label style="margin-top:14px">Coller un code ici<textarea id="imp" rows="3"></textarea></label><div class="row end"><button class="btn pri" data-act="import">Importer le code</button><label class="btn filebtn">Importer un fichier<input id="impfile" type="file" accept=".json,.txt,application/json,text/plain"></label></div><div id="impres"></div></div>' +
+    '<div class="card"><h3>PC → téléphone et sauvegarde</h3><p class="note">Le code ou le fichier contient tes séances, ton profil et ton historique. L’import ajoute sans rien effacer. Les vidéos de l’appareil n’y sont pas.' + (last ? " Dernière sauvegarde : " + dateFR(last) + "." : "") + '</p><div class="row end"><button class="btn pri" data-act="backup">Enregistrer un fichier</button><button class="btn" data-act="copy">Copier un code</button></div><label style="margin-top:14px">Coller un code ici<textarea id="imp" rows="3"></textarea></label><div class="row end"><button class="btn pri" data-act="import">Importer le code</button><label class="btn filebtn">Importer un fichier<input id="impfile" type="file" accept=".json,.txt,application/json,text/plain"></label></div><div id="impres"></div></div>' +
     '<div class="card"><h3>Données</h3><p class="note">Tout reste dans ce navigateur. Effacer les données de Chrome efface aussi Cadence : garde un fichier de sauvegarde.</p><div class="row end"><button class="btn" data-act="examples">Remettre les séances d’exemple</button><button class="btn danger" data-act="wipe" data-txt="Tout effacer">Tout effacer</button></div><p class="note" id="ver"></p></div></div>';
   if (window.caches) caches.keys().then(k => { const v = k.find(n => /^cadence-v\d+$/.test(n)); if (v && $("ver")) $("ver").textContent = "Version " + v.replace("cadence-v", ""); }).catch(() => {});
 }
@@ -309,6 +356,7 @@ function mqEnd() {
   return '<div class="card gap"><label class="tog"><span><b>Noter dans Mon quotidien</b><small>' + (e.sport ? "Déjà noté : " + esc(S[e.sport] || e.sport) + ". Coche pour remplacer." : "Sport du jour : renfo, " + { court: "moins de 30 min", moyen: "30 à 60 min", long: "plus d’1 h" }[mqDuration(dayTotal())]) + '</small></span><input type="checkbox" role="switch" id="rn-mq"' + (RUN.mq ? " checked" : "") + '></label><div class="seg in"><button data-act="mqi" data-v="doux" aria-pressed="' + (v === "doux") + '">Doux</button><button data-act="mqi" data-v="intense" aria-pressed="' + (v === "intense") + '">Intense</button></div></div>';
 }
 function drawRun() {
+  if (mvEl.open) mvEl.close();
   if (RUN.done) {
     const r = RUN.res; runEl.dataset.phase = "done";
     runEl.innerHTML = '<div class="phase">' + (RUN.partial ? "Séance arrêtée" : "Séance terminée") + '</div><div class="kpis" style="margin-top:16px"><div class="kpi"><span>Durée (hors pauses)</span><b>' + fmt(r.sec) + '</b></div><div class="kpi"><span>kcal totales</span><b>≈ ' + r.kcal + '</b></div><div class="kpi"><span>kcal nettes</span><b>≈ ' + r.net + "</b></div></div>" +
@@ -319,13 +367,15 @@ function drawRun() {
   }
   const st = RUN.steps[RUN.i], nx = RUN.steps[RUN.i + 1], man = st.dur == null, pr = RUN.steps[0].kind === "prep" ? 1 : 0;
   const nw = st.phase === "work" ? st : (st.kind === "repos" || st.kind === "prep") ? nx : null, lt = nw && nw.kind === "force" ? lastTxt(nw.exoId) : "";
+  const mini = DB.settings.anim && st.phase !== "work" && nw && MOVES[nw.exoId] ? '<button class="mini-fig" data-act="mv" data-id="' + nw.exoId + '" aria-label="Voir le mouvement : ' + esc(nw.label) + '">' + figureHTML(nw.exoId, esc(nw.label)) + "</button>" : "";
+  const ex = nw && nw.kind === "force" && findExo(nw.exoId, DB), voir = !mini && ex && (MOVES[ex.id] || ex.video || VIDS.has(ex.id)) ? '<div class="row center"><button class="btn sm voir" data-act="mv" data-id="' + ex.id + '">Voir le mouvement</button></div>' : "";
   runEl.dataset.phase = st.phase;
   runEl.innerHTML = '<div class="spread mid"><span class="mono muted">' + (st.kind === "prep" ? "Départ" : "Étape " + (RUN.i + 1 - pr) + "/" + (RUN.steps.length - pr)) + '</span><button class="btn sm danger" data-act="quit">Arrêter</button></div><div class="bar"><i id="rn-bar"></i></div><div class="phase">' + { prep: "Départ", work: st.kind === "tapis" ? "Course" : "Travail", rest: st.kind === "tapis" ? "Marche" : "Repos" }[st.phase] + '</div><div class="exo">' + esc(st.label) + '</div><div class="next">' + esc(st.sub) + "</div>" +
     (man ? '<div class="clock txt">' + st.reps + "<small> × </small>" + (st.load ? nf(st.load) + "<small> kg</small>" : "<small>poids du corps</small>") + '</div><div class="row center"><label>Répétitions faites<input id="rn-reps" type="number" inputmode="numeric" min="0" value="' + st.reps + '"></label><label>Charge (kg)<input id="rn-load" type="number" inputmode="decimal" min="0" step="0.5" value="' + st.load + '"></label></div>' : '<div class="clock" id="rn-clock"></div>') +
     (st.kind === "repos" ? '<div class="row center"><button class="btn" data-act="adj" data-v="-15">−15 s</button><button class="btn" data-act="adj" data-v="15">+15 s</button></div>' : "") +
-    (nx ? '<div class="next">Ensuite : ' + esc(nx.label) + (nx.phase === "work" ? " · " + esc(nx.dur == null ? nx.reps + " × " + (nx.load ? nf(nx.load) + " kg" : "poids du corps") : nx.dur + " s") : "") + "</div>" : '<div class="next">Dernière étape</div>') + (lt ? '<div class="last">' + esc(lt) + "</div>" : "") +
+    (nx ? '<div class="next">Ensuite : ' + esc(nx.label) + (nx.phase === "work" ? " · " + esc(nx.dur == null ? nx.reps + " × " + (nx.load ? nf(nx.load) + " kg" : "poids du corps") : nx.dur + " s") : "") + "</div>" : '<div class="next">Dernière étape</div>') + (lt ? '<div class="last">' + esc(lt) + "</div>" : "") + mini + voir +
     '<div class="ctrls"><button class="btn" data-act="prev"' + (RUN.i <= pr ? " disabled" : "") + '>Précédent</button><button class="btn" data-act="skip">Passer</button>' + (man ? '<button class="btn pri" data-act="next">Série faite</button>' : '<button class="btn pri" data-act="pause">' + (RUN.paused ? "Reprendre" : "Pause") + "</button>") + "</div>";
-  drawClock();
+  animate(runEl); drawClock();
 }
 function quitMenu() {
   if (!RUN.paused) { RUN.el = elapsed(); RUN.paused = true; } persist();
@@ -338,8 +388,8 @@ function pack() { return { app: "cadence", version: 3, profile: DB.profile, exer
 function encode(o) { let s = ""; new TextEncoder().encode(JSON.stringify(o)).forEach(b => { s += String.fromCharCode(b); }); return btoa(s); }
 function decode(t) { t = t.trim(); if (t[0] === "{") return JSON.parse(t); return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g, "")), c => c.charCodeAt(0)))); }
 function previewImport(txt) {
-  let d; try { d = decode(txt); if (!d || d.app !== "cadence") throw 0; IMPORT = mergeImport(DB, d); } catch (e) { IMPORT = null; return toast("Ce code ne vient pas de Cadence ou il est incomplet"); }
-  const s = IMPORT.stats, l = [s.newS && pl(s.newS, "séance") + " à ajouter", s.updS && pl(s.updS, "séance") + " à mettre à jour", s.newE && pl(s.newE, "exercice") + " à ajouter", s.newH && s.newH + " dans l’historique", s.profile && "ton profil"].filter(Boolean);
+  let d; try { d = decode(txt); if (!d || d.app !== "cadence") throw 0; IMPORT = mergeImport(DB, d); IMPORT.vids = cleanVids(d.videos).filter(x => IMPORT.db.exercises.some(e => e.id === x[0])); } catch (e) { IMPORT = null; return toast("Ce code ne vient pas de Cadence ou il est incomplet"); }
+  const s = IMPORT.stats, l = [s.newS && pl(s.newS, "séance") + " à ajouter", s.updS && pl(s.updS, "séance") + " à mettre à jour", s.newE && pl(s.newE, "exercice") + " à ajouter", s.newH && s.newH + " dans l’historique", IMPORT.vids.length && pl(IMPORT.vids.length, "vidéo") + " à enregistrer sur cet appareil", s.profile && "ton profil"].filter(Boolean);
   $("impres").innerHTML = l.length ? '<div class="banner" style="margin:14px 0 0"><span>' + l.join(", ") + '. Rien ne sera supprimé.</span><button class="btn sm pri" data-act="doimport">Confirmer</button></div>' : '<p class="note" style="margin-top:12px">Rien de nouveau : tout est déjà ici.</p>';
 }
 function copyText(t) {
@@ -366,16 +416,27 @@ const ACT = {
   down: t => { const i = +t.dataset.i; if (i < ED.blocks.length - 1) { swap(ED.blocks, i, i + 1); render(); } },
   delh: t => { if (sure(t)) { DB.history = DB.history.filter(h => h.id !== t.dataset.id); save(); render(); } },
   addexo: () => { const n = $("nx-name").value.trim(), m = parseFloat($("nx-met").value); if (!n || !(m >= 1 && m <= 25)) return toast("Il faut un nom et un MET entre 1 et 25"); DB.exercises.push({ id: uid("x"), name: n, met: m, kind: "force" }); save(); render(); toast(n + " ajouté"); },
-  delexo: t => { const id = t.dataset.id, u = DB.sessions.filter(s => s.blocks.some(b => b.exo === id || (b.items || []).some(x => x.exo === id))).map(s => s.name); if (u.length) return toast("Utilisé dans : " + u.join(", ") + ". Retire-le d’abord."); if (sure(t)) { DB.exercises = DB.exercises.filter(x => x.id !== id); DB.deleted.push(id); save(); render(); toast("Exercice supprimé, l’historique est conservé"); } },
+  delexo: t => { const id = t.dataset.id, u = DB.sessions.filter(s => s.blocks.some(b => b.exo === id || (b.items || []).some(x => x.exo === id))).map(s => s.name); if (u.length) return toast("Utilisé dans : " + u.join(", ") + ". Retire-le d’abord."); if (sure(t)) { DB.exercises = DB.exercises.filter(x => x.id !== id); DB.deleted.push(id); save(); if (VIDS.has(id)) vidDel(id).catch(() => {}); render(); toast("Exercice supprimé, l’historique est conservé"); } },
   testvoice: () => { if (!say("Repos, soixante secondes. Ensuite, pompes, douze répétitions.", true)) toast("Aucune voix disponible sur cet appareil"); },
   copy: () => copyText(encode(pack())),
   backup: () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(pack(), null, 1)], { type: "application/json" })); a.download = "cadence_" + today() + ".json"; document.body.append(a); a.click(); a.remove(); store(BACKKEY, today()); toast("Sauvegarde créée"); },
   import: () => previewImport($("imp").value),
-  doimport: () => { if (!IMPORT) return; DB = IMPORT.db; IMPORT = null; const ok = save(); render(); if (ok) toast("Import réussi"); },
+  doimport: async () => {
+    if (!IMPORT) return; const vids = IMPORT.vids; DB = IMPORT.db; IMPORT = null; const ok = save(); let vok = true;
+    if (vids.length) try { await vidPut(vids.map(([id, t]) => [id, new Blob([Uint8Array.from(atob(t), c => c.charCodeAt(0))], { type: "video/mp4" })])); } catch (e) { vok = false; }
+    if (!RUN && !ED) render(); if (ok) toast(vok ? "Import réussi" : "Import réussi, sauf les vidéos : place insuffisante sur l’appareil");
+  },
   examples: () => { for (const s of exampleSessions()) if (!sess(s.id)) DB.sessions.push(s); DB.deleted = []; DB = migrate(DB); save(); toast("Séances d’exemple présentes"); },
-  wipe: t => { if (sure(t)) { DB = defaults(); store(OLDKEY, null); store(RUNKEY, null); save(); render(); toast("Données effacées"); } },
+  wipe: t => { if (sure(t)) { DB = defaults(); store(OLDKEY, null); store(RUNKEY, null); save(); vidDel().catch(() => {}); render(); toast("Données effacées"); } },
   resume: () => { RUN = parse(fetchStore(RUNKEY)); if (!RUN) return render(); unlockAudio(); if (RUN.done) { runEl.hidden = false; document.body.classList.add("lock"); return drawRun(); } RUN.paused = true; openRun(); },
   resumeend: () => { RUN = parse(fetchStore(RUNKEY)); if (!RUN) return render(); if (RUN.done) return ACT.resume(); RUN.paused = true; RUN.active += RUN.steps[RUN.i].kind === "prep" ? 0 : RUN.el; endRun(true); },
+  mv: t => openMove(t.dataset.id),
+  mvclose: () => mvEl.close(),
+  mvplay: t => { const f = mvEl.querySelector(".fig"); f.paused = !f.paused; t.textContent = f.paused ? "Lire" : "Pause"; },
+  mvvideo: () => { const v = findExo(mvEl.dataset.id, DB).video; if (!navigator.onLine) { $("mv-video").innerHTML = '<p class="err" role="alert">Pas de réseau : la vidéo est sur YouTube.</p><button class="btn sm" data-act="mvvideo">Réessayer</button>'; return; } $("mv-video").innerHTML = '<iframe title="Vidéo du mouvement" src="' + videoSrc(v) + '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><button class="btn sm" data-act="mvvideo">Revoir le passage</button>'; },
+  mvsave: () => { const id = videoId($("mv-url").value), a = secs($("mv-a").value), b = secs($("mv-b").value); if (!id) return mvErr("Lien YouTube non reconnu"); if (isNaN(a) || isNaN(b)) return mvErr("Temps à écrire en min:s, par exemple 0:05"); if (b && b <= a) return mvErr("La fin doit être après le début"); setVideo(cleanVideo({ id, start: a, end: b })); },
+  mvdel: () => setVideo(null),
+  mvldel: async t => { if (!sure(t)) return; const id = mvEl.dataset.id; try { await vidDel(id); } catch (e) { return mvErr("Suppression impossible"); } render(); openMove(id); toast("Vidéo retirée"); },
   dropRun: t => { store(RUNKEY, null); render(); }
 };
 const RUNACT = {
@@ -422,6 +483,11 @@ document.addEventListener("input", ev => {
 document.addEventListener("change", ev => {
   const t = ev.target, d = t.dataset;
   if (t.id === "impfile") { if (t.files[0]) t.files[0].text().then(previewImport); return; }
+  if (t.id === "mv-file") {
+    const f = t.files[0], id = mvEl.dataset.id; if (!f) return;
+    if (!f.type.startsWith("video/")) return mvErr("Ce fichier n’est pas une vidéo"); if (f.size > 1e8) return mvErr("Vidéo trop lourde (100 Mo maximum)");
+    vidPut([[id, f]]).then(() => { render(); openMove(id); }).catch(() => mvErr("Enregistrement impossible : place insuffisante sur l’appareil")); return;
+  }
   if (t.id === "pg-exo") { PROG = { exo: t.value, m: PROG.m }; return render(); }
   if (t.id === "rn-mq" && RUN) { RUN.mq = t.checked; return persist(); }
   if (t.id === "rn-note" && RUN) { RUN.note = t.value; return persist(); }
@@ -440,6 +506,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("pagehide", persist);
 
 render();
+vdb("readonly", s => s.getAllKeys()).then(k => { VIDS = new Set(k); if (k.length && !RUN && !ED) render(); }).catch(() => {});
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {}); } catch (e) {}
 /* Hors connexion. Tes autres applis à la même adresse vident tous les caches à leur mise à jour : on remet celui de Cadence s'il manque. */
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

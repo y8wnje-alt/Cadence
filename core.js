@@ -53,7 +53,7 @@ function exampleSessions() {
         { exo: "gainage", mode: "time", reps: 0, work: 30, rest: 15, load: 0 }] }] }
   ];
 }
-const DEF_SETTINGS = { voice: true, sound: true, vib: true, prep: 10, goal: 3, link: true };
+const DEF_SETTINGS = { voice: true, sound: true, vib: true, prep: 10, goal: 3, link: true, anim: true };
 function defaults() {
   return { profile: { sex: "H", age: 35, height: 175, weight: 75, restMet: 2.0, set: false }, settings: Object.assign({}, DEF_SETTINGS),
     exercises: defaultExercises(), sessions: exampleSessions(), history: [], deleted: [] };
@@ -76,11 +76,28 @@ function cleanSession(s) {
   if (s.example) o.example = true;
   return o;
 }
+/* Vidéo YouTube d'un exercice : identifiant seul, début et fin en secondes (fin 0 = jusqu'au bout) */
+function videoId(t) {
+  const m = /^(?:https?:\/\/)?(?:(?:www\.|m\.)?youtube(?:-nocookie)?\.com\/(?:shorts\/|embed\/|watch\?(?:[^#\s]*&)?v=)|youtu\.be\/)([\w-]{11})(?![\w-])/.exec(String(t || "").trim());
+  return m ? m[1] : null;
+}
+function secs(t) { t = String(t == null ? "" : t).trim(); if (!t) return 0; const m = /^(?:(\d{1,3}):)?(\d{1,4})$/.exec(t); return m && !(m[1] && +m[2] > 59) ? (+m[1] || 0) * 60 + +m[2] : NaN; }
+function cleanVideo(v) {
+  if (!v || !/^[\w-]{11}$/.test(v.id)) return null;
+  const start = Math.round(num(v.start, 0, 0, 36000)), end = Math.round(num(v.end, 0, 0, 36000));
+  return { id: v.id, start, end: end > start ? end : 0 };
+}
+function videoSrc(v) { return "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&mute=1&playsinline=1&rel=0" + (v.start ? "&start=" + v.start : "") + (v.end ? "&end=" + v.end : ""); }
+/* Vidéos d'un fichier importé : [identifiant, MP4 en base64], le reste est ignoré */
+function cleanVids(o) {
+  return Object.entries(o && typeof o === "object" ? o : {}).filter(([k, t]) => { try { return /^[\w-]{1,40}$/.test(k) && typeof t === "string" && t.length < 6e7 && atob(t.slice(0, 16)).slice(4, 8) === "ftyp" && /^[A-Za-z0-9+/]+={0,2}$/.test(t); } catch (e) { return false; } });
+}
 function cleanExercise(e) {
   const o = { id: cleanId(e.id, "x"), name: str(e.name || "Exercice", 60), met: num(e.met, 3.5, 1, 25), kind: e.kind === "cardio" ? "cardio" : "force" };
   if (e.code) o.code = str(e.code, 30);
   if (e.desc) o.desc = str(e.desc);
   if (e.userMet) o.userMet = true;
+  const v = cleanVideo(e.video); if (v) o.video = v;
   return o;
 }
 function cleanHistory(h) {
@@ -99,7 +116,7 @@ function migrate(d) {
   const p = Object.assign({}, def.profile, d.profile || {});
   o.profile = { sex: ["H", "F", "N"].includes(p.sex) ? p.sex : "N", age: num(p.age, 35, 14, 99), height: num(p.height, 175, 120, 230), weight: num(p.weight, 75, 30, 300), restMet: num(p.restMet, 2, 1, 3), set: !!p.set };
   const s = Object.assign({}, DEF_SETTINGS, d.settings || {});
-  o.settings = { voice: !!s.voice, sound: !!s.sound, vib: !!s.vib, link: !!s.link, prep: num(s.prep, 10, 0, 60), goal: Math.round(num(s.goal, 3, 0, 14)) };
+  o.settings = { voice: !!s.voice, sound: !!s.sound, vib: !!s.vib, link: !!s.link, anim: !!s.anim, prep: num(s.prep, 10, 0, 60), goal: Math.round(num(s.goal, 3, 0, 14)) };
   o.exercises = (d.exercises || []).map(cleanExercise);
   for (const x of defaultExercises()) {
     const e = o.exercises.find(y => y.id === x.id);
@@ -249,7 +266,8 @@ function mergeImport(D, src) {
   for (const e of (src.exercises || []).map(cleanExercise)) {
     const i = out.exercises.findIndex(x => x.id === e.id);
     if (i < 0) { out.exercises.push(e); st.newE++; out.deleted = out.deleted.filter(x => x !== e.id); }
-    else if (e.userMet || !defaultExercises().some(x => x.id === e.id)) out.exercises[i] = e;
+    else if (e.userMet || !defaultExercises().some(x => x.id === e.id)) out.exercises[i] = Object.assign({}, out.exercises[i].video ? { video: out.exercises[i].video } : {}, e);
+    else if (e.video && !out.exercises[i].video) out.exercises[i].video = e.video;
   }
   for (const s of (src.sessions || []).map(cleanSession)) {
     const i = out.sessions.findIndex(x => x.id === s.id);
@@ -278,4 +296,4 @@ function mqApply(all, date, intensity, totalSec) {
 }
 
 if (typeof module !== "undefined") module.exports = { defaults, exampleSessions, migrate, metInterp, RUN_PTS, WALK_PTS, rmr, buildSteps, estimate, logEntry, aggregate, summarize, records, newRecords, lastTime,
-  weekKey, goalStreak, mergeImport, mqSummary, mqApply, mqDuration, newBlock, cleanSession, sortHistory };
+  weekKey, goalStreak, mergeImport, mqSummary, mqApply, mqDuration, newBlock, cleanSession, sortHistory, videoId, secs, cleanVideo, videoSrc, cleanVids };

@@ -33,6 +33,32 @@ function vdb(mode, fn) {
 async function vidPut(list) { await vdb("readwrite", s => { for (const [id, b] of list) s.put(b, id); }); for (const [id] of list) VIDS.add(id); }
 async function vidDel(id) { await vdb("readwrite", s => id ? s.delete(id) : s.clear()); if (id) VIDS.delete(id); else VIDS.clear(); }
 
+/* Mouvement en continu pendant une séance. Deux lecteurs se relaient : l'un attend au début du passage, sans temps mort à chaque tour. */
+let loopUrl = { id: null, url: null };
+async function playLoop(root) {
+  const box = root.querySelector("[data-loop]"); if (!box) return;
+  const id = box.dataset.loop, fail = () => { if (box.isConnected) box.textContent = "Vidéo illisible"; };
+  if (loopUrl.id !== id) {
+    let b = null; try { b = await vdb("readonly", s => s.get(id)); } catch (e) {}
+    if (!box.isConnected) return; if (!b) return fail();
+    if (loopUrl.id !== id) { if (loopUrl.url) URL.revokeObjectURL(loopUrl.url); loopUrl = { id, url: URL.createObjectURL(b) }; }
+  }
+  const mk = () => { const v = document.createElement("video"); v.muted = v.playsInline = true; v.preload = "auto"; v.tabIndex = -1; v.src = loopUrl.url; box.append(v); return v; };
+  let on = mk(), off = null; on.onerror = fail; on.className = "on";
+  on.onloadedmetadata = () => {
+    const L = BOUCLES[id], cut = L && on.videoWidth === 720 && Math.abs(on.duration - L[2]) < 0.15;
+    if (cut) { box.classList.add("tuto"); on.currentTime = L[0]; off = mk(); off.currentTime = L[0]; } else { box.style.aspectRatio = on.videoWidth + "/" + on.videoHeight; on.loop = true; }
+    const step = () => {
+      if (!box.isConnected) return; requestAnimationFrame(step);
+      if (mvEl.open) return on.pause();
+      if (cut && on.currentTime >= L[1] - 0.02 && off.readyState >= 2 && !off.seeking) {
+        off.play().catch(() => {}); off.className = "on"; on.className = ""; on.pause(); on.currentTime = L[0]; [on, off] = [off, on];
+      } else if (on.paused && !on.seeking) on.play().catch(() => {});
+    };
+    step();
+  };
+}
+
 /* ---------- Utilitaires ---------- */
 function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 function nf(v, d) { return Number(v).toLocaleString("fr-FR", { maximumFractionDigits: d == null ? 1 : d }); }
@@ -263,7 +289,7 @@ function rmrTxt() { return '<span class="chip acc">Repos : ' + nf(rmr(DB.profile
 function renderReglages() {
   const p = DB.profile, s = DB.settings, o = (v, l) => '<option value="' + v + '"' + (p.sex === v ? " selected" : "") + ">" + l + "</option>", mq = parse(fetchStore(MQ_KEY));
   const last = fetchStore(BACKKEY);
-  view.innerHTML = '<h2>Réglages</h2><div class="grid"><div class="card"><h3>Pendant la séance</h3>' + tog("voice", "Annonces vocales", "Exercice, repos et suite, avec la voix du téléphone") + tog("sound", "Bips") + tog("vib", "Vibrations") + tog("anim", "Animation des mouvements", "Pendant le repos, montre l’exercice suivant") +
+  view.innerHTML = '<h2>Réglages</h2><div class="grid"><div class="card"><h3>Pendant la séance</h3>' + tog("voice", "Annonces vocales", "Exercice, repos et suite, avec la voix du téléphone") + tog("sound", "Bips") + tog("vib", "Vibrations") + tog("anim", "Animation des mouvements", "En continu pendant la série ; pendant le repos, montre l’exercice suivant") +
     '<div class="fields"><label>Compte à rebours de départ (s)<input type="number" min="0" max="60" data-set="prep" value="' + s.prep + '"></label><label>Objectif : séances par semaine<input type="number" min="0" max="14" data-set="goal" value="' + s.goal + '"></label></div><p class="note">0 pour désactiver.</p><div class="row end"><button class="btn" data-act="testvoice">Tester la voix</button></div></div>' +
     '<div class="card"><h3>Lien avec Mon quotidien</h3>' + tog("link", "Relier les deux applications", "Affiche ton état du jour et propose de noter ta séance") + '<p class="note">' + (mq ? "Données de Mon quotidien trouvées sur cet appareil." : "Mon quotidien n’est pas visible ici. Le lien marche sur le téléphone, quand les deux applis sont ouvertes depuis la même adresse GitHub et le même navigateur.") + " Rien ne quitte l’appareil.</p></div>" +
     '<div class="card"><h3>Profil (calcul des calories)</h3><div class="fields"><label>Sexe<select data-pf="sex">' + o("H", "Homme") + o("F", "Femme") + o("N", "Non précisé") + '</select></label><label>Âge (ans)<input data-pf="age" type="number" min="14" max="99" value="' + p.age + '"></label><label>Taille (cm)<input data-pf="height" type="number" min="120" max="230" value="' + p.height + '"></label><label>Poids (kg)<input data-pf="weight" type="number" step="0.1" min="30" max="300" value="' + p.weight + '"></label><label>MET du repos<input data-pf="restMet" type="number" step="0.1" min="1" max="3" value="' + p.restMet + '"></label></div><div class="chips" id="pf-chips">' + rmrTxt() + '</div><p class="note">kcal = MET × (métabolisme de repos ÷ 24) × heures. Repos : formule de Mifflin-St Jeor. Estimation à ± 20-30 %.</p></div>' +
@@ -367,15 +393,16 @@ function drawRun() {
   }
   const st = RUN.steps[RUN.i], nx = RUN.steps[RUN.i + 1], man = st.dur == null, pr = RUN.steps[0].kind === "prep" ? 1 : 0;
   const nw = st.phase === "work" ? st : (st.kind === "repos" || st.kind === "prep") ? nx : null, lt = nw && nw.kind === "force" ? lastTxt(nw.exoId) : "";
-  const mini = DB.settings.anim && st.phase !== "work" && nw && MOVES[nw.exoId] ? '<button class="mini-fig" data-act="mv" data-id="' + nw.exoId + '" aria-label="Voir le mouvement : ' + esc(nw.label) + '">' + figureHTML(nw.exoId, esc(nw.label)) + "</button>" : "";
-  const ex = nw && nw.kind === "force" && findExo(nw.exoId, DB), voir = !mini && ex && (MOVES[ex.id] || ex.video || VIDS.has(ex.id)) ? '<div class="row center"><button class="btn sm voir" data-act="mv" data-id="' + ex.id + '">Voir le mouvement</button></div>' : "";
+  const film = DB.settings.anim && nw && VIDS.has(nw.exoId) ? '<button class="loop" data-act="mv" data-id="' + nw.exoId + '" aria-label="Mouvement en continu : ' + esc(nw.label) + '. Toucher pour les consignes"><span data-loop="' + nw.exoId + '"></span></button>' : "", duo = film && man;
+  const mini = film ? (duo ? "" : film) : DB.settings.anim && nw && MOVES[nw.exoId] ? '<button class="mini-fig" data-act="mv" data-id="' + nw.exoId + '" aria-label="Voir le mouvement : ' + esc(nw.label) + '">' + figureHTML(nw.exoId, esc(nw.label)) + "</button>" : "";
+  const ex = nw && nw.kind === "force" && findExo(nw.exoId, DB), voir = !mini && !film && ex && (MOVES[ex.id] || ex.video || VIDS.has(ex.id)) ? '<div class="row center"><button class="btn sm voir" data-act="mv" data-id="' + ex.id + '">Voir le mouvement</button></div>' : "";
   runEl.dataset.phase = st.phase;
   runEl.innerHTML = '<div class="spread mid"><span class="mono muted">' + (st.kind === "prep" ? "Départ" : "Étape " + (RUN.i + 1 - pr) + "/" + (RUN.steps.length - pr)) + '</span><button class="btn sm danger" data-act="quit">Arrêter</button></div><div class="bar"><i id="rn-bar"></i></div><div class="phase">' + { prep: "Départ", work: st.kind === "tapis" ? "Course" : "Travail", rest: st.kind === "tapis" ? "Marche" : "Repos" }[st.phase] + '</div><div class="exo">' + esc(st.label) + '</div><div class="next">' + esc(st.sub) + "</div>" +
-    (man ? '<div class="clock txt">' + st.reps + "<small> × </small>" + (st.load ? nf(st.load) + "<small> kg</small>" : "<small>poids du corps</small>") + '</div><div class="row center"><label>Répétitions faites<input id="rn-reps" type="number" inputmode="numeric" min="0" value="' + st.reps + '"></label><label>Charge (kg)<input id="rn-load" type="number" inputmode="decimal" min="0" step="0.5" value="' + st.load + '"></label></div>' : '<div class="clock" id="rn-clock"></div>') +
+    (duo ? '<div class="duo">' + film + "<div>" : "") + (man ? '<div class="clock txt">' + st.reps + "<small> × </small>" + (st.load ? nf(st.load) + "<small> kg</small>" : "<small>poids du corps</small>") + '</div><div class="row center"><label>Répétitions faites<input id="rn-reps" type="number" inputmode="numeric" min="0" value="' + st.reps + '"></label><label>Charge (kg)<input id="rn-load" type="number" inputmode="decimal" min="0" step="0.5" value="' + st.load + '"></label></div>' : '<div class="clock" id="rn-clock"></div>') + (duo ? "</div></div>" : "") +
     (st.kind === "repos" ? '<div class="row center"><button class="btn" data-act="adj" data-v="-15">−15 s</button><button class="btn" data-act="adj" data-v="15">+15 s</button></div>' : "") +
     (nx ? '<div class="next">Ensuite : ' + esc(nx.label) + (nx.phase === "work" ? " · " + esc(nx.dur == null ? nx.reps + " × " + (nx.load ? nf(nx.load) + " kg" : "poids du corps") : nx.dur + " s") : "") + "</div>" : '<div class="next">Dernière étape</div>') + (lt ? '<div class="last">' + esc(lt) + "</div>" : "") + mini + voir +
     '<div class="ctrls"><button class="btn" data-act="prev"' + (RUN.i <= pr ? " disabled" : "") + '>Précédent</button><button class="btn" data-act="skip">Passer</button>' + (man ? '<button class="btn pri" data-act="next">Série faite</button>' : '<button class="btn pri" data-act="pause">' + (RUN.paused ? "Reprendre" : "Pause") + "</button>") + "</div>";
-  animate(runEl); drawClock();
+  animate(runEl); playLoop(runEl); drawClock();
 }
 function quitMenu() {
   if (!RUN.paused) { RUN.el = elapsed(); RUN.paused = true; } persist();

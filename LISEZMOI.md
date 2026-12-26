@@ -38,6 +38,7 @@ Supprimer une séance dans Cadence n'efface pas le sport noté dans Mon quotidie
 ## Mouvements et vidéos
 - Fiche « Voir le mouvement » (onglet Exercices et séance), petite animation de l'exercice suivant au départ et pendant le repos (réglage « Animation des mouvements »).
 - Chaque exercice de renforcement peut avoir un lien YouTube avec début et fin. La vidéo est lue depuis YouTube (réseau requis), jamais copiée : le dépôt est public.
+- Pendant la série, le mouvement passe en continu à vitesse normale (vidéo de l'appareil, sinon animation dessinée). `BOUCLES` dans `mouvements.js` donne le passage à répéter dans les tutos kettlebell ; toute autre vidéo est lue en entier. Toucher l'image ouvre la fiche.
 - Chaque exercice peut aussi avoir une vidéo gardée sur l'appareil (IndexedDB `cadence-videos`, clé = identifiant de l'exercice), lue sans réseau. À ajouter sur chaque appareil, depuis la fiche ou par un fichier d'import (`videos` : { identifiant : MP4 en base64 }). Absente des sauvegardes. **Ne jamais déposer ces vidéos dans ce dossier** : `publier.bat` les mettrait en ligne.
 - `cadence_kettlebell.json` (hors dossier) : 9 exercices kettlebell (`kb-…`), leurs vidéos tuto et la séance « Kettlebell full body ».
 

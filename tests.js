@@ -51,6 +51,7 @@ Object.assign(T, {
     const mp4 = Buffer.from([0, 0, 0, 24, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 2, 0, 1]).toString("base64");
     A.deepEqual(C.cleanVids({ "kb-swing": mp4, '"><img>': mp4, squat: "<b>", pompe: btoa("GIF89a......"), curl: 5 }).map(x => x[0]), ["kb-swing"]); A.deepEqual(C.cleanVids(undefined), []);
   },
+  "boucles : passage à vitesse normale dans la durée du fichier": () => { for (const [n, [a, b, d]] of Object.entries(require("./mouvements.js").BOUCLES)) A(a > 0 && b - a > 2 && b < d, n); },
   "animations : membres de longueur constante, rien sous le sol": () => {
     const M = require("./mouvements.js"), d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     for (const [n, m] of Object.entries(M.MOVES)) for (let k = 0; k <= 1.0001; k += 0.05) { const p = m.pose(Math.min(1, k));

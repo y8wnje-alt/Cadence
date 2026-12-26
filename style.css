@@ -166,7 +166,13 @@ h2{margin:0 0 14px}
 .mus{display:flex;align-items:center;gap:8px;font-weight:700;margin:12px 0 0}.mus i{width:12px;height:12px;border-radius:50%;background:var(--work)}
 .tips{margin:8px 0 0;padding-left:20px}.tips li{margin-top:4px}.avoid{background:var(--warn-soft);color:#6b4a0e;border-radius:12px;padding:10px 12px;margin:12px 0}
 .mv details{margin-top:12px}.mv summary{cursor:pointer;font-weight:700;padding:6px 0}.mv .fields{margin-top:10px}.mv .end{margin-top:10px}
-.mv iframe{display:block;width:100%;height:min(60vh,480px);border:0;border-radius:14px;background:#000;margin-bottom:8px}.local{margin-top:12px}.local video{display:block;margin:0 auto;width:auto;max-width:100%;height:min(72vh,640px);aspect-ratio:9/16;object-fit:contain;border-radius:14px;background:var(--bg)}.local .btn{display:block;margin:8px auto 0}.err{color:#c4361b;font-weight:700;margin:10px 0}
+.mv iframe{display:block;width:100%;height:min(60vh,480px);border:0;border-radius:14px;background:#000;margin-bottom:8px}/* Mouvement en continu pendant une séance ; .tuto ne garde que l'image (sans titre ni consignes) des vidéos tuto */
+.loop{display:flex;justify-content:center;border:0;padding:0;background:none;cursor:pointer;font:inherit;color:inherit}.loop span{position:relative;display:block;overflow:hidden;border-radius:16px;background:#fff;aspect-ratio:600/980}
+.loop video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0}.loop video.on{opacity:1}.loop .tuto video{inset:auto;left:-10%;top:-13.878%;width:120%;height:130.612%;max-width:none}
+.run>.loop{flex:1 1 0;min-height:190px;max-height:460px;margin-top:12px}.run>.loop span{height:100%}
+.duo{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:14px;align-items:center;margin-top:14px}.duo .loop span{width:100%;max-width:calc(56dvh*600/980)}
+.run .duo .clock.txt{font-size:min(15vw,72px);margin:0 0 14px}.run .duo .clock small{display:block;font-size:.34em;line-height:1.5}.run .duo .center{flex-direction:column}.run .duo .center label{width:100%}
+.local{margin-top:12px}.local video{display:block;margin:0 auto;width:auto;max-width:100%;height:min(72vh,640px);aspect-ratio:9/16;object-fit:contain;border-radius:14px;background:var(--bg)}.local .btn{display:block;margin:8px auto 0}.err{color:#c4361b;font-weight:700;margin:10px 0}
 .fin{justify-content:flex-end}.mini-fig{align-self:center;border:0;background:#fff;border-radius:16px;padding:6px 12px;cursor:pointer;margin-top:12px}.run .mini-fig{width:min(46vw,190px)}
 .voir{margin-top:14px}.run .center .voir{padding:9px 14px}
 @media(max-height:700px){.run .mini-fig{width:124px;margin-top:8px}}

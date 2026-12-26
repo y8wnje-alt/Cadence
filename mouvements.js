@@ -85,4 +85,17 @@ function animate(root) {
     show(); requestAnimationFrame(loop);
   });
 }
-if (typeof module !== "undefined") module.exports = { MOVES, phaseAt, L };
+/* Passage à vitesse normale des vidéos tuto kettlebell, joué en boucle pendant la série : [début, fin, durée du fichier] en secondes.
+   Début et fin montrent la même position : le raccord ne se voit pas. Une vidéo d'une autre durée est lue en entier. */
+const BOUCLES = {
+  "kb-rowing": [11.867, 15.0, 16.77],
+  "kb-clean": [12.5, 18.4, 20.8],
+  "kb-swing": [13.567, 18.3, 19.17],
+  "kb-goblet": [12.933, 18.433, 22.27],
+  "kb-curl": [14.833, 19.833, 20.87],
+  "kb-triceps": [11.667, 16.333, 20.67],
+  "kb-pullover": [19.967, 28.767, 33.17],
+  "kb-halo": [19.533, 25.367, 27.93],
+  "kb-pompe": [12.867, 19.167, 23.1]
+};
+if (typeof module !== "undefined") module.exports = { MOVES, phaseAt, L, BOUCLES };

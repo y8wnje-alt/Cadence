@@ -1,5 +1,5 @@
 /* Hors connexion. publier.bat augmente VERSION à chaque mise à jour. */
-const VERSION = "cadence-v2";
+const VERSION = "cadence-v3";
 const FILES = ["./", "index.html", "style.css", "core.js", "mouvements.js", "app.js", "manifest.webmanifest", "sora.woff2", "manrope.woff2", "icon-192.png", "icon-512.png", "icon-maskable-512.png"];
 const fill = () => caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" }))));
 self.addEventListener("install", e => { e.waitUntil(fill().then(() => self.skipWaiting())); });

@@ -33,7 +33,7 @@ function vdb(mode, fn) {
 async function vidPut(list) { await vdb("readwrite", s => { for (const [id, b] of list) s.put(b, id); }); for (const [id] of list) VIDS.add(id); }
 async function vidDel(id) { await vdb("readwrite", s => id ? s.delete(id) : s.clear()); if (id) VIDS.delete(id); else VIDS.clear(); }
 
-/* Mouvement en continu pendant une séance. Deux lecteurs se relaient : l'un attend au début du passage, sans temps mort à chaque tour. */
+/* Mouvement en continu (séance et fiche). Deux lecteurs se relaient : l'un attend au début du passage, sans temps mort à chaque tour. */
 let loopUrl = { id: null, url: null };
 async function playLoop(root) {
   const box = root.querySelector("[data-loop]"); if (!box) return;
@@ -50,7 +50,7 @@ async function playLoop(root) {
     if (cut) { box.classList.add("tuto"); on.currentTime = L[0]; off = mk(); off.currentTime = L[0]; } else { box.style.aspectRatio = on.videoWidth + "/" + on.videoHeight; on.loop = true; }
     const step = () => {
       if (!box.isConnected) return; requestAnimationFrame(step);
-      if (mvEl.open) return on.pause();
+      if (box.hold || (mvEl.open && !mvEl.contains(box))) return on.pause();
       if (cut && on.currentTime >= L[1] - 0.02 && off.readyState >= 2 && !off.seeking) {
         off.play().catch(() => {}); off.className = "on"; on.className = ""; on.pause(); on.currentTime = L[0]; [on, off] = [off, on];
       } else if (on.paused && !on.seeking) on.play().catch(() => {});
@@ -263,12 +263,17 @@ function openMove(id) {
     '<div id="mv-video">' + (v ? '<button class="btn pri" data-act="mvvideo">Lire la vidéo YouTube' + (v.end ? " (" + fmt(v.start) + " à " + fmt(v.end) + ")" : "") + "</button>" : "") + "</div>" +
     (RUN ? "" : "<details" + (m || v || loc ? "" : " open") + "><summary>" + (v || loc ? "Modifier la vidéo" : "Ajouter une vidéo") + '</summary><p class="note">Vidéo de l’appareil : gardée dans Cadence, lisible sans réseau, à ajouter sur chaque appareil.</p><div class="row end">' + (loc ? '<button class="btn danger" data-act="mvldel" data-txt="Retirer">Retirer</button>' : "") + '<label class="btn filebtn">Choisir une vidéo<input id="mv-file" type="file" accept="video/*"></label></div><label>Ou lien YouTube<input id="mv-url" type="url" placeholder="https://www.youtube.com/shorts/…" value="' + (v ? "https://youtu.be/" + v.id : "") + '"></label><div class="fields"><label>Début (min:s)<input id="mv-a" type="text" placeholder="0:00" value="' + (v ? mmss(v.start) : "") + '"></label><label>Fin (min:s)<input id="mv-b" type="text" placeholder="facultatif" value="' + (v ? mmss(v.end) : "") + '"></label></div><p class="note">La vidéo reste sur YouTube : il faut du réseau pour la lire.</p><div class="row end">' + (v ? '<button class="btn danger" data-act="mvdel">Retirer</button>' : "") + '<button class="btn pri" data-act="mvsave">Enregistrer</button></div></details>');
   if (!mvEl.open) mvEl.showModal();
-  mvEl.scrollTop = 0; animate(mvEl); if (loc) showLocal(id);
+  mvEl.scrollTop = 0; animate(mvEl); if (loc) showLocal(id, BOUCLES[id] && !RUN ? "boucle" : "tuto");
   const f = mvEl.querySelector(".fig"); if (f && f.paused) mvEl.querySelector('[data-act="mvplay"]').textContent = "Lire";
 }
-async function showLocal(id) {
+/* mode : "boucle" (vitesse normale, en continu) ou "tuto" (vidéo entière : ralenti et consignes) */
+async function showLocal(id, mode) {
+  const zone = $("mv-local"), choix = (v, l) => '<button data-act="mvmode" data-v="' + v + '" aria-pressed="' + (v === mode) + '">' + l + "</button>";
+  const seg = BOUCLES[id] ? '<div class="seg in">' + choix("boucle", "En continu") + choix("tuto", "Tuto au ralenti") + "</div>" : "";
+  zone.dataset.mode = mode;
+  if (mode === "boucle") { zone.innerHTML = seg + '<div class="loop"><span data-loop="' + id + '"></span></div><button class="btn sm" data-act="mvhold">Pause</button>'; return playLoop(zone); }
   let b = null; try { b = await vdb("readonly", s => s.get(id)); } catch (e) {}
-  const box = $("mv-local"); if (!box || mvEl.dataset.id !== id) return;
+  const box = $("mv-local"); if (!box || mvEl.dataset.id !== id || box.dataset.mode !== mode) return;
   if (!b) { box.innerHTML = '<p class="err" role="alert">Vidéo illisible sur cet appareil : ajoute-la de nouveau.</p>'; return; }
   if (vidUrl) URL.revokeObjectURL(vidUrl);
   const v = document.createElement("video"); v.loop = v.muted = v.playsInline = true; v.autoplay = !matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -277,7 +282,7 @@ async function showLocal(id) {
   /* Pas de barre de lecture : elle cacherait les consignes en bas de l'image */
   const k = document.createElement("button"); k.className = "btn sm"; k.textContent = v.autoplay ? "Pause" : "Lire";
   k.onclick = v.onclick = () => { if (v.paused) v.play().catch(() => {}); else v.pause(); }; v.onplay = () => { k.textContent = "Pause"; }; v.onpause = () => { k.textContent = "Lire"; };
-  box.replaceChildren(v, k);
+  box.innerHTML = seg; box.append(v, k);
 }
 function setVideo(v) { const e = findExo(mvEl.dataset.id, DB); if (v) e.video = v; else delete e.video; if (save()) toast(v ? "Vidéo enregistrée" : "Vidéo retirée"); render(); openMove(e.id); }
 mvEl.addEventListener("close", () => { mvEl.innerHTML = ""; if (vidUrl) { URL.revokeObjectURL(vidUrl); vidUrl = null; } });   // arrête aussi la vidéo
@@ -462,6 +467,8 @@ const ACT = {
   mvplay: t => { const f = mvEl.querySelector(".fig"); f.paused = !f.paused; t.textContent = f.paused ? "Lire" : "Pause"; },
   mvvideo: () => { const v = findExo(mvEl.dataset.id, DB).video; if (!navigator.onLine) { $("mv-video").innerHTML = '<p class="err" role="alert">Pas de réseau : la vidéo est sur YouTube.</p><button class="btn sm" data-act="mvvideo">Réessayer</button>'; return; } $("mv-video").innerHTML = '<iframe title="Vidéo du mouvement" src="' + videoSrc(v) + '" allow="autoplay; encrypted-media; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><button class="btn sm" data-act="mvvideo">Revoir le passage</button>'; },
   mvsave: () => { const id = videoId($("mv-url").value), a = secs($("mv-a").value), b = secs($("mv-b").value); if (!id) return mvErr("Lien YouTube non reconnu"); if (isNaN(a) || isNaN(b)) return mvErr("Temps à écrire en min:s, par exemple 0:05"); if (b && b <= a) return mvErr("La fin doit être après le début"); setVideo(cleanVideo({ id, start: a, end: b })); },
+  mvmode: t => showLocal(mvEl.dataset.id, t.dataset.v),
+  mvhold: t => { const b = mvEl.querySelector("[data-loop]"); b.hold = !b.hold; t.textContent = b.hold ? "Lire" : "Pause"; },
   mvdel: () => setVideo(null),
   mvldel: async t => { if (!sure(t)) return; const id = mvEl.dataset.id; try { await vidDel(id); } catch (e) { return mvErr("Suppression impossible"); } render(); openMove(id); toast("Vidéo retirée"); },
   dropRun: t => { store(RUNKEY, null); render(); }
